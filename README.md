@@ -2,14 +2,14 @@
 
 Warm Python daemon for fast script execution across editors. Monorepo with:
 
-- **[python/](python/)** — core library + `pydaemon` CLI (`pipx install ./python`)
-- **[vscode/](vscode/)** — VSCode extension (thin UI wrapper around the CLI)
-- Neovim plugin lives at `~/.config/nvim/lua/plugins/pydaemon.nvim/` (also a thin wrapper)
+- **[packages/python/](packages/python/)** — core library + `pydaemon` CLI (`pipx install ./packages/python`)
+- **[packages/nvim/](packages/nvim/)** — Neovim plugin (thin UI wrapper)
+- **[packages/vscode/](packages/vscode/)** — VSCode extension (thin UI wrapper)
 
 ## Quick start
 
 ```bash
-cd python && pipx install .
+cd packages/python && pipx install .
 ```
 
 Then in your project, drop a `.pydaemon.json`:
