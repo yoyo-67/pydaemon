@@ -2,10 +2,21 @@
   "name": "pydaemon",
   "displayName": "pydaemon",
   "description": "Run Python files via a warm daemon (Django/FastAPI-friendly)",
-  "publisher": "yohaiido",
+  "publisher": "yoyo-67",
   "version": "0.1.0",
+  "license": "MIT",
   "engines": { "vscode": "^1.90.0" },
   "categories": ["Other", "Programming Languages"],
+  "keywords": ["python", "daemon", "django", "fastapi", "warm start", "nailgun"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yoyo-67/pydaemon.git",
+    "directory": "packages/vscode"
+  },
+  "bugs": {
+    "url": "https://github.com/yoyo-67/pydaemon/issues"
+  },
+  "homepage": "https://github.com/yoyo-67/pydaemon#readme",
   "activationEvents": [
     "onLanguage:python",
     "workspaceContains:**/.pydaemon.json"

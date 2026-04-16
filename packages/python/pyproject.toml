@@ -3,18 +3,31 @@ requires = ["setuptools>=61", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pydaemon"
+name = "yoyo-pydaemon"
 version = "0.1.0"
 description = "Warm Python daemon for fast script execution across editors"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Yohai Ido" }]
+keywords = ["python", "daemon", "repl", "django", "fastapi", "warm-start", "fast-reload"]
 classifiers = [
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
   "License :: OSI Approved :: MIT License",
   "Operating System :: POSIX",
+  "Topic :: Software Development",
+  "Topic :: Utilities",
 ]
+
+[project.urls]
+Homepage = "https://github.com/yoyo-67/pydaemon"
+Repository = "https://github.com/yoyo-67/pydaemon"
+Issues = "https://github.com/yoyo-67/pydaemon/issues"
+Changelog = "https://github.com/yoyo-67/pydaemon/blob/main/CHANGELOG.md"
 
 [project.scripts]
 pydaemon = "pydaemon.cli:main"

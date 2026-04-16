@@ -42,6 +42,13 @@ The daemon is just a long-running Python process that accepts script paths over 
 ## Installation
 
 ```bash
+pipx install git+https://github.com/yoyo-67/pydaemon.git#subdirectory=packages/python
+```
+
+Or from a local clone:
+
+```bash
+git clone https://github.com/yoyo-67/pydaemon.git && cd pydaemon
 pipx install ./packages/python
 ```
 
@@ -160,18 +167,20 @@ Both editor plugins just shell out to the `pydaemon` CLI, so install it first.
 **Neovim** (lazy.nvim):
 ```lua
 {
-  dir = "~/projects/pydaemon/packages/nvim",
+  "yoyo-67/pydaemon.nvim",
   ft = "python",
   config = function() require("pydaemon").setup() end,
 }
 ```
-Then `<leader>dr` to run the current file.
+See [packages/nvim/README.md](packages/nvim/README.md) for keybindings.
 
-**VSCode**:
+**VSCode**: install from the [Marketplace](https://marketplace.visualstudio.com/items?itemName=yoyo-67.pydaemon), or download `.vsix` from [Releases](https://github.com/yoyo-67/pydaemon/releases):
 ```bash
-cd packages/vscode && npm install && npm run compile
+code --install-extension yoyo-67.pydaemon
 ```
-Open in VSCode, press F5 to launch the Extension Development Host. Use the "▶ Run via daemon" CodeLens on line 1, or `Cmd+R Cmd+R`.
+Use the "▶ Run via daemon" CodeLens or `Cmd+Enter` on a Python file.
+
+**Developing the plugins locally?** See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Build your own client or server
 

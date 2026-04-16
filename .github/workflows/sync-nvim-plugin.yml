@@ -1,0 +1,33 @@
+name: Mirror Neovim plugin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/nvim/**"
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure SSH
+        env:
+          DEPLOY_KEY: ${{ secrets.NVIM_MIRROR_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          echo "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan github.com >> ~/.ssh/known_hosts
+
+      - name: Split and push
+        run: |
+          git config user.email "actions@github.com"
+          git config user.name "github-actions"
+          git subtree split --prefix=packages/nvim -b nvim-split
+          git push git@github.com:yoyo-67/pydaemon.nvim.git nvim-split:main --force
+          git branch -D nvim-split

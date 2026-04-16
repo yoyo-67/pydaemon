@@ -1,0 +1,37 @@
+name: VSCode extension build
+
+on:
+  push:
+    branches: [main]
+    paths: ["packages/vscode/**"]
+  pull_request:
+    paths: ["packages/vscode/**"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: packages/vscode/package-lock.json
+
+      - name: Install
+        working-directory: packages/vscode
+        run: npm ci
+
+      - name: Compile
+        working-directory: packages/vscode
+        run: npm run compile
+
+      - name: Package
+        working-directory: packages/vscode
+        run: npx --yes @vscode/vsce package --allow-missing-repository
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pydaemon-vsix
+          path: packages/vscode/*.vsix
