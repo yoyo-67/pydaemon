@@ -25,11 +25,25 @@ class Server:
     def serve_forever(self) -> None:
         self.bootstrap()
 
-        if os.path.exists(self.socket_path):
-            os.unlink(self.socket_path)
+        # Ensure parent dir exists with user-only perms if we're creating it
+        parent = os.path.dirname(self.socket_path)
+        if parent and not os.path.isdir(parent):
+            os.makedirs(parent, mode=0o700, exist_ok=True)
 
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        srv.bind(self.socket_path)
+        try:
+            os.unlink(self.socket_path)
+        except FileNotFoundError:
+            pass
+
+        # Pre-restrict umask so the socket is created with 0o600, closing the
+        # window where another local user could connect before chmod.
+        old_umask = os.umask(0o077)
+        try:
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv.bind(self.socket_path)
+        finally:
+            os.umask(old_umask)
+        os.chmod(self.socket_path, 0o600)
         srv.listen(1)
 
         sys.stderr.write(f"pydaemon: listening on {self.socket_path}\n")

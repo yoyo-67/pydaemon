@@ -26,6 +26,7 @@ Or one-liner via serve_with_bootstrap:
 
     serve_with_bootstrap("/tmp/mydaemon.sock", warm_up)
 """
+from pydaemon import trust
 from pydaemon.client import Client, RunResult
 from pydaemon.config import Config
 from pydaemon.server import Server, serve_generic, serve_with_bootstrap

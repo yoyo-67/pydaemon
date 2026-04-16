@@ -1,10 +1,11 @@
 """CLI integration: spawn `pydaemon` as subprocess and parse JSON output."""
 import json
+import os
 import subprocess
 import sys
 
 
-def _run_cli(*args, cwd=None, input=None):
+def _run_cli(*args, cwd=None, input=None, env=None):
     """Run pydaemon CLI in-process via the module; return parsed JSON stdout."""
     cmd = [sys.executable, "-m", "pydaemon", *args]
     result = subprocess.run(
@@ -14,6 +15,7 @@ def _run_cli(*args, cwd=None, input=None):
         capture_output=True,
         text=True,
         timeout=15,
+        env=env,
     )
     return result
 
@@ -73,6 +75,35 @@ def test_run_error_infra_success():
     data = json.loads(result.stdout)
     assert data["ok"] is False
     assert "ValueError" in data["error"]
+
+
+def test_serve_refuses_untrusted_daemon_cmd(tmp_path):
+    """`pydaemon serve` must NOT exec daemon_cmd unless the config is trusted."""
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (tmp_path / ".pydaemon.json").write_text(json.dumps({
+        "daemon_cmd": "touch /tmp/should-not-exist-from-test.txt",
+    }))
+    env = {**os.environ, "XDG_CACHE_HOME": str(cache)}
+    result = _run_cli("serve", "--cwd", str(tmp_path), env=env)
+    assert result.returncode == 2
+    assert "REFUSING" in result.stderr
+    assert "pydaemon trust" in result.stderr
+
+
+def test_trust_then_untrust_cycle(tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (tmp_path / ".pydaemon.json").write_text(json.dumps({"daemon_cmd": "echo hi"}))
+    env = {**os.environ, "XDG_CACHE_HOME": str(cache)}
+
+    r = _run_cli("trust", "--cwd", str(tmp_path), env=env)
+    assert r.returncode == 0
+    assert json.loads(r.stdout)["ok"] is True
+
+    r = _run_cli("untrust", "--cwd", str(tmp_path), env=env)
+    assert r.returncode == 0
+    assert json.loads(r.stdout)["ok"] is True
 
 
 def test_args_list(tmp_path):

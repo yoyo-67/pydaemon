@@ -68,7 +68,19 @@ def cmd_run(args: argparse.Namespace) -> None:
 def cmd_serve(args: argparse.Namespace) -> None:
     cfg = _load_config(args)
     if cfg.daemon_cmd:
-        # Delegate to user-provided daemon (e.g. django_daemon.sh)
+        # Safety: daemon_cmd is executed via shell. Require the user to explicitly
+        # `pydaemon trust` this config file first so `cd`-ing into an untrusted repo
+        # can't silently execute attacker-controlled code.
+        if cfg.config_file:
+            from pydaemon.trust import is_trusted
+            if not is_trusted(Path(cfg.config_file)):
+                sys.stderr.write(
+                    f"pydaemon: REFUSING to exec daemon_cmd from untrusted config:\n"
+                    f"  {cfg.config_file}\n"
+                    f"Review the file, then run:\n"
+                    f"  pydaemon trust {cfg.config_file}\n"
+                )
+                sys.exit(2)
         sys.stderr.write(f"pydaemon: exec'ing {cfg.daemon_cmd} in {cfg.daemon_cwd}\n")
         if cfg.daemon_cwd:
             os.chdir(cfg.daemon_cwd)
@@ -185,6 +197,24 @@ def cmd_args_list(args: argparse.Namespace) -> None:
     _emit({"options": cfg.args_options, "current": cfg.args})
 
 
+def cmd_trust(args: argparse.Namespace) -> None:
+    from pydaemon.trust import trust
+    cfg = _load_config(args)
+    if not cfg.config_file:
+        _emit({"ok": False, "error": "no .pydaemon.json found"}, exit_code=2)
+    trust(Path(cfg.config_file))
+    _emit({"ok": True, "trusted": cfg.config_file})
+
+
+def cmd_untrust(args: argparse.Namespace) -> None:
+    from pydaemon.trust import revoke
+    cfg = _load_config(args)
+    if not cfg.config_file:
+        _emit({"ok": False, "error": "no .pydaemon.json found"}, exit_code=2)
+    revoke(Path(cfg.config_file))
+    _emit({"ok": True, "revoked": cfg.config_file})
+
+
 # --- main ---
 
 def main() -> None:
@@ -209,6 +239,8 @@ def main() -> None:
     sub.add_parser("stop", parents=[common], help="Stop backgrounded daemon").set_defaults(func=cmd_stop)
     sub.add_parser("status", parents=[common], help="Daemon status").set_defaults(func=cmd_status)
     sub.add_parser("info", parents=[common], help="Show resolved config").set_defaults(func=cmd_info)
+    sub.add_parser("trust", parents=[common], help="Mark .pydaemon.json as trusted (required to exec daemon_cmd)").set_defaults(func=cmd_trust)
+    sub.add_parser("untrust", parents=[common], help="Revoke trust on .pydaemon.json").set_defaults(func=cmd_untrust)
 
     p_args = sub.add_parser("args", parents=[common], help="Args presets")
     args_sub = p_args.add_subparsers(dest="args_cmd", required=True)
