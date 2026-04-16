@@ -1,0 +1,55 @@
+{
+  "name": "pydaemon",
+  "displayName": "pydaemon",
+  "description": "Run Python files via a warm daemon (Django/FastAPI-friendly)",
+  "publisher": "yohaiido",
+  "version": "0.1.0",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Other", "Programming Languages"],
+  "activationEvents": [
+    "onLanguage:python",
+    "workspaceContains:**/.pydaemon.json"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "pydaemon.run",          "title": "pydaemon: Run File",       "icon": "$(play)" },
+      { "command": "pydaemon.start",        "title": "pydaemon: Start Daemon"    },
+      { "command": "pydaemon.stop",         "title": "pydaemon: Stop Daemon"     },
+      { "command": "pydaemon.restart",      "title": "pydaemon: Restart Daemon"  },
+      { "command": "pydaemon.toggleOutput", "title": "pydaemon: Toggle Output"   },
+      { "command": "pydaemon.info",         "title": "pydaemon: Info"            },
+      { "command": "pydaemon.reset",        "title": "pydaemon: Reset Run State" }
+    ],
+    "menus": {
+      "editor/title/run": [
+        { "command": "pydaemon.run", "when": "resourceLangId == python", "group": "navigation" }
+      ]
+    },
+    "keybindings": [
+      { "command": "pydaemon.run",          "key": "cmd+r cmd+r", "when": "editorLangId == python" },
+      { "command": "pydaemon.toggleOutput", "key": "cmd+r cmd+o", "when": "editorLangId == python" }
+    ],
+    "configuration": {
+      "title": "pydaemon",
+      "properties": {
+        "pydaemon.cliPath":      { "type": "string",  "default": "pydaemon", "description": "Path to pydaemon CLI" },
+        "pydaemon.runTimeoutMs": { "type": "number",  "default": 60000 },
+        "pydaemon.codeLens":     { "type": "boolean", "default": true },
+        "pydaemon.statusBar":    { "type": "boolean", "default": true },
+        "pydaemon.statusPollMs": { "type": "number",  "default": 2000 }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.90.0",
+    "typescript": "^5.4.0",
+    "@vscode/vsce": "^2.27.0"
+  }
+}

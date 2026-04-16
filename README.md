@@ -1,51 +1,42 @@
 # pydaemon
 
-Warm Python daemon for fast script execution. Editor-neutral CLI + library.
+Warm Python daemon for fast script execution across editors. Monorepo with:
 
-## Install
+- **[python/](python/)** — core library + `pydaemon` CLI (`pipx install ./python`)
+- **[vscode/](vscode/)** — VSCode extension (thin UI wrapper around the CLI)
+- Neovim plugin lives at `~/.config/nvim/lua/plugins/pydaemon.nvim/` (also a thin wrapper)
 
-```bash
-pipx install pydaemon
-```
-
-## Use
+## Quick start
 
 ```bash
-# Run a script via warm daemon (or direct python if no daemon)
-pydaemon run script.py
-
-# Start generic daemon (or exec user's daemon_cmd from .pydaemon.json)
-pydaemon serve
-
-# Inspect resolved config
-pydaemon info
+cd python && pipx install .
 ```
 
-## Project config: `.pydaemon.json`
-
-Place at your project root. Walks upward from cwd.
+Then in your project, drop a `.pydaemon.json`:
 
 ```json
 {
   "socket_path": "/tmp/myproject.sock",
-  "daemon_cmd": "./scripts/start_daemon.sh",
-  "daemon_cwd": ".",
-  "python": "./venv/bin/python",
-  "args_options": {
-    "local": "--db local",
-    "staging": "--db staging"
-  },
-  "args": "--db local"
+  "daemon_cmd": "./venv/bin/python scripts/my_daemon.py",
+  "python": "./venv/bin/python"
 }
 ```
 
-All fields optional. Without `daemon_cmd`, the built-in generic warm-Python daemon is used.
+Start the daemon:
+```bash
+pydaemon serve
+```
+
+Run scripts instantly (from Neovim, VSCode, or CLI):
+```bash
+pydaemon run script.py
+```
 
 ## Wire protocol
 
-Unix socket. `[4-byte big-endian length][JSON payload]` frames.
+`[4-byte BE length][JSON]` over Unix socket.
 
 Request: `{"script": str, "code"?: str, "argv"?: [str]}`
 Response: `{"ok": bool, "output": str, "error"?: str}`
 
-Any compliant server (generic, Django, FastAPI, custom) works with any compliant client.
+Any compliant daemon (generic, Django, FastAPI, custom) works with any compliant client.
