@@ -197,22 +197,39 @@ def cmd_args_list(args: argparse.Namespace) -> None:
     _emit({"options": cfg.args_options, "current": cfg.args})
 
 
-def cmd_trust(args: argparse.Namespace) -> None:
-    from pydaemon.trust import trust
+def _resolve_trust_target(args: argparse.Namespace) -> Path:
+    """Return absolute path to the .pydaemon.json to trust/untrust.
+
+    If a positional `path` was given, use it directly (resolving to a file if a dir).
+    Otherwise discover via the normal walk.
+    """
+    given = getattr(args, "path", None)
+    if given:
+        p = Path(given).expanduser().resolve()
+        if p.is_dir():
+            p = p / ".pydaemon.json"
+        if not p.is_file():
+            _emit({"ok": False, "error": f"not a file: {p}"}, exit_code=2)
+        return p
+
     cfg = _load_config(args)
     if not cfg.config_file:
-        _emit({"ok": False, "error": "no .pydaemon.json found"}, exit_code=2)
-    trust(Path(cfg.config_file))
-    _emit({"ok": True, "trusted": cfg.config_file})
+        _emit({"ok": False, "error": "no .pydaemon.json found (pass path explicitly or --cwd)"}, exit_code=2)
+    return Path(cfg.config_file)
+
+
+def cmd_trust(args: argparse.Namespace) -> None:
+    from pydaemon.trust import trust
+    target = _resolve_trust_target(args)
+    trust(target)
+    _emit({"ok": True, "trusted": str(target)})
 
 
 def cmd_untrust(args: argparse.Namespace) -> None:
     from pydaemon.trust import revoke
-    cfg = _load_config(args)
-    if not cfg.config_file:
-        _emit({"ok": False, "error": "no .pydaemon.json found"}, exit_code=2)
-    revoke(Path(cfg.config_file))
-    _emit({"ok": True, "revoked": cfg.config_file})
+    target = _resolve_trust_target(args)
+    revoke(target)
+    _emit({"ok": True, "revoked": str(target)})
 
 
 # --- main ---
@@ -239,8 +256,13 @@ def main() -> None:
     sub.add_parser("stop", parents=[common], help="Stop backgrounded daemon").set_defaults(func=cmd_stop)
     sub.add_parser("status", parents=[common], help="Daemon status").set_defaults(func=cmd_status)
     sub.add_parser("info", parents=[common], help="Show resolved config").set_defaults(func=cmd_info)
-    sub.add_parser("trust", parents=[common], help="Mark .pydaemon.json as trusted (required to exec daemon_cmd)").set_defaults(func=cmd_trust)
-    sub.add_parser("untrust", parents=[common], help="Revoke trust on .pydaemon.json").set_defaults(func=cmd_untrust)
+    p_trust = sub.add_parser("trust", parents=[common], help="Mark .pydaemon.json as trusted (required to exec daemon_cmd)")
+    p_trust.add_argument("path", nargs="?", help="Path to .pydaemon.json or its directory (default: walk up from --cwd)")
+    p_trust.set_defaults(func=cmd_trust)
+
+    p_untrust = sub.add_parser("untrust", parents=[common], help="Revoke trust on .pydaemon.json")
+    p_untrust.add_argument("path", nargs="?", help="Path to .pydaemon.json or its directory")
+    p_untrust.set_defaults(func=cmd_untrust)
 
     p_args = sub.add_parser("args", parents=[common], help="Args presets")
     args_sub = p_args.add_subparsers(dest="args_cmd", required=True)
