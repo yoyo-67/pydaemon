@@ -173,22 +173,6 @@ cd packages/vscode && npm install && npm run compile
 ```
 Open in VSCode, press F5 to launch the Extension Development Host. Use the "▶ Run via daemon" CodeLens on line 1, or `Cmd+R Cmd+R`.
 
-## Wire protocol (for building your own client)
+## Build your own client or server
 
-Unix socket. Each request is a single frame:
-
-```
-[4 bytes: message length, big-endian][N bytes: JSON]
-```
-
-Request:
-```json
-{"script": "/abs/path.py", "code": "optional, runs this instead of reading file", "argv": ["optional"]}
-```
-
-Response:
-```json
-{"ok": true, "output": "stdout+stderr", "error": "traceback if ok=false"}
-```
-
-Any daemon speaking this protocol works with any client. That's why VSCode, Neovim, and the CLI all talk to the same daemon seamlessly.
+pydaemon is a protocol, not a specific implementation. Any daemon that speaks it (written in any language) works with any client. See [docs/PROTOCOL.md](docs/PROTOCOL.md) for the full spec, including working example clients and servers.
