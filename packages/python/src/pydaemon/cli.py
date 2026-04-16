@@ -188,12 +188,13 @@ def cmd_args_list(args: argparse.Namespace) -> None:
 # --- main ---
 
 def main() -> None:
-    # Shared args work before OR after the subcommand (`--cwd` usable either place)
+    # Common args live only on subparsers (argparse parent-parser default
+    # otherwise overrides when placed before the subcommand).
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--cwd", help="Start directory for config discovery")
     common.add_argument("--socket", help="Override socket path")
 
-    parser = argparse.ArgumentParser(prog="pydaemon", parents=[common])
+    parser = argparse.ArgumentParser(prog="pydaemon")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_run = sub.add_parser("run", parents=[common], help="Run a Python script")

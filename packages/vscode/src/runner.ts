@@ -42,6 +42,11 @@ export async function run(): Promise<void> {
       decoration.setError(doc.uri);
     }
     output.render(result);
+    if (!result.used_daemon) {
+      vscode.window.showWarningMessage(
+        "pydaemon: ran in fallback (direct python) mode — daemon not running. Start the daemon for fast runs.",
+      );
+    }
   } catch (e: any) {
     decoration.setError(doc.uri);
     vscode.window.showErrorMessage(`pydaemon: ${e.message}`);

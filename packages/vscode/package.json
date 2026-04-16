@@ -19,17 +19,31 @@
       { "command": "pydaemon.restart",      "title": "pydaemon: Restart Daemon"  },
       { "command": "pydaemon.toggleOutput", "title": "pydaemon: Toggle Output"   },
       { "command": "pydaemon.info",         "title": "pydaemon: Info"            },
-      { "command": "pydaemon.reset",        "title": "pydaemon: Reset Run State" }
+      { "command": "pydaemon.reset",        "title": "pydaemon: Reset Run State" },
+      { "command": "pydaemon.openConfig",    "title": "pydaemon: Open .pydaemon.json" },
+      { "command": "pydaemon.refreshSidebar","title": "pydaemon: Refresh Sidebar", "icon": "$(refresh)" }
+    ],
+    "keybindings": [
+      { "command": "pydaemon.run", "key": "cmd+enter", "when": "editorLangId == python && !terminalFocus" }
     ],
     "menus": {
       "editor/title/run": [
         { "command": "pydaemon.run", "when": "resourceLangId == python", "group": "navigation" }
+      ],
+      "view/title": [
+        { "command": "pydaemon.refreshSidebar", "when": "view == pydaemon.sidebar", "group": "navigation" }
       ]
     },
-    "keybindings": [
-      { "command": "pydaemon.run",          "key": "cmd+r cmd+r", "when": "editorLangId == python" },
-      { "command": "pydaemon.toggleOutput", "key": "cmd+r cmd+o", "when": "editorLangId == python" }
-    ],
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "pydaemon", "title": "pydaemon", "icon": "$(zap)" }
+      ]
+    },
+    "views": {
+      "pydaemon": [
+        { "id": "pydaemon.sidebar", "name": "pydaemon", "icon": "$(zap)" }
+      ]
+    },
     "configuration": {
       "title": "pydaemon",
       "properties": {
