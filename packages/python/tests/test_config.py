@@ -59,9 +59,9 @@ def test_resolve_python_fallback(tmp_path, monkeypatch):
     assert cfg.resolve_python(str(tmp_path)) == "python3"
 
 
-def test_full_buildots_like_config(tmp_path):
+def test_full_project_like_config(tmp_path):
     (tmp_path / ".pydaemon.json").write_text(json.dumps({
-        "socket_path": "/tmp/buildots.sock",
+        "socket_path": "/tmp/project.sock",
         "daemon_cmd": "./local_dev/daemon.sh --server",
         "daemon_cwd": ".",
         "args_options": {"local": "--db local", "staging": "--db staging"},
@@ -69,7 +69,7 @@ def test_full_buildots_like_config(tmp_path):
         "python": "./venv/bin/python",
     }))
     cfg = Config.discover(str(tmp_path))
-    assert cfg.socket_path == "/tmp/buildots.sock"
+    assert cfg.socket_path == "/tmp/project.sock"
     assert cfg.daemon_cmd == "./local_dev/daemon.sh --server"
     assert cfg.daemon_cwd == str(tmp_path.resolve())
     assert cfg.args_options == {"local": "--db local", "staging": "--db staging"}
