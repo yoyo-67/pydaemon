@@ -30,9 +30,11 @@ Changelog = "https://github.com/yoyo-67/pydaemon/blob/main/CHANGELOG.md"
 
 [project.scripts]
 pydaemon = "pydaemon.cli:main"
+pyrun = "pydaemon.runserver.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "pytest-timeout"]
+dev = ["pytest>=7", "pytest-timeout", "watchfiles>=0.21", "django>=4.2"]
+runserver = ["watchfiles>=0.21"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
