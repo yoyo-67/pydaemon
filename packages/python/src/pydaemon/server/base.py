@@ -13,13 +13,16 @@ import traceback
 from typing import Any
 
 from pydaemon.protocol import recv_msg, send_msg
+from pydaemon.reloader import Reloader
 
 
 class Server:
     """Generic socket server. Subclass and override `bootstrap()` to pre-load heavy imports."""
 
-    def __init__(self, socket_path: str):
+    def __init__(self, socket_path: str, reload_enabled: bool = False):
         self.socket_path = socket_path
+        self.reload_enabled = reload_enabled
+        self.reloader = Reloader()
 
     def bootstrap(self) -> None:
         """Override to pre-load heavy modules (Django, FastAPI, etc.) before accepting requests."""
@@ -27,6 +30,7 @@ class Server:
 
     def serve_forever(self) -> None:
         self.bootstrap()
+        self.reloader.freeze_bootstrap()
 
         # Ensure parent dir exists with user-only perms if we're creating it
         parent = os.path.dirname(self.socket_path)
@@ -69,9 +73,25 @@ class Server:
         except ConnectionError:
             return
 
+        reload_active = self.reload_enabled and not request.get("no_reload")
+        reloaded: list[str] = []
+        reload_errors: list[dict] = []
+        if reload_active:
+            reloaded, reload_errors = self.reloader.drain_and_apply()
+
         result = self._run_with_abort(conn, request)
         if result is None:
-            return  # aborted / client gone; nothing to send
+            return  # aborted / client gone
+
+        # Snapshot any modules imported during this run for next drain.
+        if self.reload_enabled:
+            self.reloader.snapshot_new_modules()
+
+        if reload_active:
+            result["reloaded"] = reloaded
+            if reload_errors:
+                result["reload_errors"] = reload_errors
+
         try:
             send_msg(conn, result)
         except (ConnectionError, BrokenPipeError, OSError):

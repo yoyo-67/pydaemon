@@ -14,6 +14,10 @@ def _serve(sock_path):
     serve_generic(sock_path)
 
 
+def _serve_with_reload(sock_path):
+    serve_generic(sock_path, reload_enabled=True)
+
+
 @pytest.fixture
 def server():
     # macOS AF_UNIX paths capped at 104 chars; pytest tmpdir too long.
@@ -89,6 +93,76 @@ def test_run_code_with_relative_import_in_package(server, tmp_path):
     result = client.run(script=str(models), code=code)
     assert result.ok is True, result.error
     assert "7" in result.output
+
+
+@pytest.fixture
+def server_with_reload():
+    sock_path = f"/tmp/pyd-reload-{uuid.uuid4().hex[:8]}.sock"
+    proc = mp.Process(target=_serve_with_reload, args=(sock_path,), daemon=True)
+    proc.start()
+    for _ in range(40):
+        if os.path.exists(sock_path):
+            break
+        time.sleep(0.1)
+    else:
+        proc.terminate()
+        pytest.fail("server didn't start")
+    yield sock_path
+    proc.terminate()
+    proc.join(timeout=2)
+
+
+def test_reload_picks_up_edit(server_with_reload, tmp_path):
+    """End-to-end: daemon with reload enabled picks up file edit on second run."""
+    pkg = tmp_path / "e2e_pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    util = pkg / "util.py"
+    util.write_text("VALUE = 100\n")
+    script = pkg / "probe.py"
+    script.write_text("from . import util\nprint(util.VALUE)\n")
+
+    client = Client(server_with_reload)
+    r1 = client.run(script=str(script))
+    assert r1.ok, r1.error
+    assert r1.output.strip() == "100"
+
+    util.write_text("VALUE = 200\n")
+    st = os.stat(util)
+    os.utime(util, (st.st_atime, st.st_mtime + 2))
+
+    r2 = client.run(script=str(script))
+    assert r2.ok, r2.error
+    assert r2.output.strip() == "200"
+    # Either util or probe was reloaded
+    assert r2.reloaded and any("util" in n or "probe" in n for n in r2.reloaded)
+
+
+def test_no_reload_flag_skips(server_with_reload, tmp_path):
+    pkg = tmp_path / "e2e_skip"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    util = pkg / "u.py"
+    util.write_text("V = 1\n")
+    script = pkg / "p.py"
+    script.write_text("from . import u\nprint(u.V)\n")
+
+    client = Client(server_with_reload)
+    r1 = client.run(script=str(script))
+    assert r1.output.strip() == "1"
+
+    util.write_text("V = 2\n")
+    st = os.stat(util)
+    os.utime(util, (st.st_atime, st.st_mtime + 2))
+
+    # --no-reload: stale value returned
+    r2 = client.run(script=str(script), no_reload=True)
+    assert r2.output.strip() == "1"
+    assert r2.reloaded is None  # server did not run reloader
+
+    # Without the flag: fresh value
+    r3 = client.run(script=str(script))
+    assert r3.output.strip() == "2"
 
 
 def test_abort_on_client_disconnect(server):

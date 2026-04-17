@@ -49,6 +49,7 @@ def cmd_run(args: argparse.Namespace) -> None:
         code=code,
         timeout=args.timeout,
         no_daemon=args.no_daemon,
+        no_reload=args.no_reload,
         python=python,
     )
 
@@ -60,6 +61,8 @@ def cmd_run(args: argparse.Namespace) -> None:
         "duration_ms": result.duration_ms,
         "used_daemon": result.used_daemon,
         "python": result.python or python,
+        "reloaded": result.reloaded,
+        "reload_errors": result.reload_errors,
     })
 
 
@@ -87,7 +90,9 @@ def cmd_serve(args: argparse.Namespace) -> None:
         os.execvp("/bin/sh", ["/bin/sh", "-c", cfg.daemon_cmd])
     else:
         from pydaemon.server.generic import serve_generic
-        serve_generic(cfg.socket_path)
+        reload_flag = getattr(args, "reload", None)
+        enabled = cfg.reload_enabled if reload_flag is None else reload_flag
+        serve_generic(cfg.socket_path, reload_enabled=enabled)
 
 
 # --- start (backgrounded) ---
@@ -248,10 +253,16 @@ def main() -> None:
     p_run.add_argument("script")
     p_run.add_argument("--code-from-stdin", action="store_true")
     p_run.add_argument("--no-daemon", action="store_true")
+    p_run.add_argument("--no-reload", action="store_true", help="Skip reload for this run")
     p_run.add_argument("--timeout", type=float, default=60.0)
     p_run.set_defaults(func=cmd_run)
 
-    sub.add_parser("serve", parents=[common], help="Run daemon in foreground").set_defaults(func=cmd_serve)
+    p_serve = sub.add_parser("serve", parents=[common], help="Run daemon in foreground")
+    p_serve.add_argument("--reload", dest="reload", action="store_true", default=None,
+                         help="Enable hot reload (overrides config)")
+    p_serve.add_argument("--no-reload", dest="reload", action="store_false",
+                         help="Disable hot reload (overrides config)")
+    p_serve.set_defaults(func=cmd_serve)
     sub.add_parser("start", parents=[common], help="Start backgrounded daemon").set_defaults(func=cmd_start)
     sub.add_parser("stop", parents=[common], help="Stop backgrounded daemon").set_defaults(func=cmd_stop)
     sub.add_parser("status", parents=[common], help="Daemon status").set_defaults(func=cmd_status)

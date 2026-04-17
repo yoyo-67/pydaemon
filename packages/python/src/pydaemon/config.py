@@ -22,6 +22,7 @@ class Config:
     args: Optional[str] = None
     args_options: dict = field(default_factory=dict)
     config_file: Optional[str] = None  # path to .pydaemon.json if found
+    reload_enabled: bool = False
 
     @classmethod
     def discover(cls, start: Optional[str] = None) -> "Config":
@@ -66,6 +67,7 @@ class Config:
         if python:
             python = _resolve_path_keep_symlink(python)
 
+        reload_cfg = parsed.get("reload") or {}
         return cls(
             socket_path=parsed.get("socket_path", DEFAULT_SOCKET),
             daemon_cmd=parsed.get("daemon_cmd"),
@@ -74,6 +76,7 @@ class Config:
             args=parsed.get("args"),
             args_options=parsed.get("args_options") or {},
             config_file=str(path),
+            reload_enabled=bool(reload_cfg.get("enabled", False)),
         )
 
     def resolve_python(self, start: Optional[str] = None) -> str:
@@ -102,6 +105,7 @@ class Config:
             "python": self.python,
             "args": self.args,
             "args_options": self.args_options,
+            "reload_enabled": self.reload_enabled,
         }
 
 

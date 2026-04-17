@@ -21,6 +21,8 @@ class RunResult:
     used_daemon: bool = False
     python: Optional[str] = None
     script: Optional[str] = None
+    reloaded: Optional[list] = None
+    reload_errors: Optional[list] = None
 
 
 class Client:
@@ -37,6 +39,7 @@ class Client:
         argv: Optional[list[str]] = None,
         timeout: float = 60.0,
         no_daemon: bool = False,
+        no_reload: bool = False,
         python: Optional[str] = None,
     ) -> RunResult:
         start = time.monotonic()
@@ -44,7 +47,7 @@ class Client:
 
         if not no_daemon and self.daemon_is_running():
             try:
-                result = self._run_via_daemon(script_abs, code, argv, timeout)
+                result = self._run_via_daemon(script_abs, code, argv, timeout, no_reload)
                 result.duration_ms = int((time.monotonic() - start) * 1000)
                 result.used_daemon = True
                 result.script = script_abs
@@ -60,7 +63,8 @@ class Client:
         result.python = python or "python3"
         return result
 
-    def _run_via_daemon(self, script: str, code: Optional[str], argv: Optional[list[str]], timeout: float) -> RunResult:
+    def _run_via_daemon(self, script: str, code: Optional[str], argv: Optional[list[str]],
+                        timeout: float, no_reload: bool = False) -> RunResult:
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.settimeout(timeout)
         try:
@@ -70,6 +74,8 @@ class Client:
                 request["code"] = code
             if argv is not None:
                 request["argv"] = argv
+            if no_reload:
+                request["no_reload"] = True
             send_msg(sock, request)
             try:
                 response = recv_msg(sock)
@@ -86,6 +92,8 @@ class Client:
             ok=bool(response.get("ok")),
             output=response.get("output", ""),
             error=response.get("error"),
+            reloaded=response.get("reloaded"),
+            reload_errors=response.get("reload_errors"),
         )
 
     def _run_direct(self, script: str, code: Optional[str], python: str, timeout: float) -> RunResult:
