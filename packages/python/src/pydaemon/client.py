@@ -71,7 +71,14 @@ class Client:
             if argv is not None:
                 request["argv"] = argv
             send_msg(sock, request)
-            response = recv_msg(sock)
+            try:
+                response = recv_msg(sock)
+            except KeyboardInterrupt:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                raise
         finally:
             sock.close()
 

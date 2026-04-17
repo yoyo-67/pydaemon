@@ -1,11 +1,14 @@
 """Accept loop + request dispatch. Port of django_daemon.py lines 41-94."""
 from __future__ import annotations
 
+import ctypes
 import io
 import os
 import runpy
+import select
 import socket
 import sys
+import threading
 import traceback
 from typing import Any
 
@@ -66,8 +69,46 @@ class Server:
         except ConnectionError:
             return
 
-        result = self._execute(request)
-        send_msg(conn, result)
+        result = self._run_with_abort(conn, request)
+        if result is None:
+            return  # aborted / client gone; nothing to send
+        try:
+            send_msg(conn, result)
+        except (ConnectionError, BrokenPipeError, OSError):
+            pass
+
+    def _run_with_abort(self, conn: socket.socket, request: dict) -> dict | None:
+        """Run _execute on a worker thread; poll conn for client disconnect to abort."""
+        holder: dict[str, Any] = {}
+
+        def target() -> None:
+            holder["tid"] = threading.get_ident()
+            holder["result"] = self._execute(request)
+
+        t = threading.Thread(target=target, daemon=True)
+        t.start()
+
+        old_blocking = conn.getblocking()
+        conn.setblocking(False)
+        try:
+            while t.is_alive():
+                ready, _, _ = select.select([conn], [], [], 0.1)
+                if not ready:
+                    continue
+                # Any activity on the conn while we're busy = abort signal.
+                tid = holder.get("tid")
+                if tid is not None:
+                    _raise_in_thread(tid, KeyboardInterrupt)
+                t.join(timeout=2)
+                sys.stderr.write("pydaemon: aborted (client disconnected)\n")
+                sys.stderr.flush()
+                return None
+            return holder.get("result")
+        finally:
+            try:
+                conn.setblocking(old_blocking)
+            except OSError:
+                pass
 
     def _execute(self, request: dict) -> dict[str, Any]:
         code = request.get("code")
@@ -78,15 +119,29 @@ class Server:
         sys.stderr.flush()
 
         old_stdout, old_stderr, old_argv = sys.stdout, sys.stderr, sys.argv
+        old_syspath = sys.path[:]
         captured = io.StringIO()
         sys.stdout = captured
         sys.stderr = captured
         sys.argv = argv
 
+        pkg_root, module_name, package = _package_context(script_path)
+        if pkg_root:
+            sys.path.insert(0, pkg_root)
+
         try:
             if code:
-                globals_dict = {"__name__": "__main__", "__file__": script_path}
+                name = module_name if module_name else "__main__"
+                globals_dict: dict[str, Any] = {"__name__": name, "__file__": script_path}
+                if package:
+                    globals_dict["__package__"] = package
                 exec(compile(code, script_path, "exec"), globals_dict)
+            elif module_name:
+                # Use dotted run_name so frameworks (Django, SQLAlchemy) that inspect
+                # a class's __module__ can resolve its package. If we set "__main__"
+                # here, Django rejects models with "doesn't declare an explicit app_label".
+                # Side effect: `if __name__ == "__main__":` blocks don't fire for package files.
+                runpy.run_module(module_name, run_name=module_name, alter_sys=True)
             else:
                 runpy.run_path(script_path, run_name="__main__")
             return {"ok": True, "output": captured.getvalue()}
@@ -98,3 +153,31 @@ class Server:
             return {"ok": False, "output": captured.getvalue(), "error": traceback.format_exc()}
         finally:
             sys.stdout, sys.stderr, sys.argv = old_stdout, old_stderr, old_argv
+            sys.path[:] = old_syspath
+
+
+def _raise_in_thread(tid: int, exc_type: type) -> None:
+    """Inject an exception into a running thread. Fires on next Python bytecode boundary."""
+    res = ctypes.pythonapi.PyThreadState_SetAsyncExc(
+        ctypes.c_ulong(tid), ctypes.py_object(exc_type)
+    )
+    if res > 1:
+        ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(tid), None)
+
+
+def _package_context(script_path: str) -> tuple[str | None, str | None, str | None]:
+    """If script sits inside a package, return (package_root, dotted_module, package)."""
+    if not script_path or not os.path.isfile(script_path):
+        return None, None, None
+    d = os.path.dirname(os.path.abspath(script_path))
+    parts: list[str] = []
+    while os.path.isfile(os.path.join(d, "__init__.py")):
+        parts.insert(0, os.path.basename(d))
+        parent = os.path.dirname(d)
+        if parent == d:
+            break
+        d = parent
+    if not parts:
+        return None, None, None
+    stem = os.path.splitext(os.path.basename(script_path))[0]
+    return d, ".".join(parts + [stem]), ".".join(parts)
