@@ -390,14 +390,10 @@ def _append_obj(module, old_objects, name, obj) -> bool:
 
 def _superreload(module, old_objects) -> None:
     """Re-execute `module` while patching existing function/class references in place."""
-    # Collect weakrefs to old objects defined in this module
+    # Collect weakrefs to old objects defined in this module.
+    # _append_obj handles the weakref bookkeeping internally.
     for name, obj in list(module.__dict__.items()):
-        if _append_obj(module, old_objects, name, obj):
-            key = (module.__name__, name)
-            try:
-                old_objects.setdefault(key, []).append(weakref.ref(obj))
-            except TypeError:
-                pass
+        _append_obj(module, old_objects, name, obj)
 
     # Clear namespace (keep __name__ + __loader__), re-exec module
     old_dict = module.__dict__.copy()
@@ -417,16 +413,22 @@ def _superreload(module, old_objects) -> None:
         module.__dict__.update(old_dict)
         raise
 
-    # Patch every old reference to point at the new object
+    # Patch every old reference to point at the new object.
+    # Dedupe by id() so a repeatedly-reloaded module doesn't leak weakrefs.
     for name, new_obj in list(module.__dict__.items()):
         key = (module.__name__, name)
         if key not in old_objects:
             continue
         surviving_refs = []
+        seen: set[int] = set()
         for old_ref in old_objects[key]:
             old_obj = old_ref()
             if old_obj is None:
                 continue
+            oid = id(old_obj)
+            if oid in seen:
+                continue
+            seen.add(oid)
             surviving_refs.append(old_ref)
             _update_generic(old_obj, new_obj)
         if surviving_refs:

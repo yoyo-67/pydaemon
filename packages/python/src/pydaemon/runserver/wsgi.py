@@ -4,12 +4,16 @@ surface reload info via response headers.
 from __future__ import annotations
 
 import html
+import json
 import logging
+import sys
 import time
 import traceback
 from typing import Callable
 
 log = logging.getLogger("pydaemon.runserver")
+
+ADMIN_PREFIX = "/__pyrun__"
 
 
 class ReloadMiddleware:
@@ -33,20 +37,44 @@ class ReloadMiddleware:
         reloader,
         on_nuclear: Callable[[str], None] | None = None,
         nuclear_threshold: int = 3,
+        nuclear_slow_ms: int = 2000,
+        admin_enabled: bool = True,
     ) -> None:
         self.app = app
         self.reloader = reloader
         self.on_nuclear = on_nuclear
         self.nuclear_threshold = nuclear_threshold
+        self.nuclear_slow_ms = nuclear_slow_ms
+        self.admin_enabled = admin_enabled
         self._consecutive_failures = 0
+        self._history: list[dict] = []
+        self._started_at = time.time()
 
     def __call__(self, environ, start_response):
+        if self.admin_enabled and environ.get("PATH_INFO", "").startswith(ADMIN_PREFIX):
+            return self._admin(environ, start_response)
+
         t0 = time.monotonic()
         try:
             reloaded, errors = self.reloader.drain_and_apply()
         except Exception:
             return self._error_page(start_response, "reload crashed", traceback.format_exc())
         reload_ms = int((time.monotonic() - t0) * 1000)
+
+        if reloaded or errors:
+            self._history.append({
+                "at": time.time(),
+                "reloaded": reloaded,
+                "errors": [{"module": e["module"], "phase": e["phase"]} for e in errors],
+                "ms": reload_ms,
+            })
+            self._history = self._history[-50:]
+
+            # Auto-nuclear on slowness: heap accumulates dead refs over many
+            # reloads; gc.get_referrers scan becomes the bottleneck. Fresh
+            # Python process fixes it.
+            if (reloaded and reload_ms > self.nuclear_slow_ms and self.on_nuclear):
+                self.on_nuclear(f"reload took {reload_ms}ms (> {self.nuclear_slow_ms}ms budget)")
 
         if errors:
             self._consecutive_failures += 1
@@ -86,6 +114,26 @@ class ReloadMiddleware:
             log.exception("snapshot_new_modules crashed (non-fatal)")
 
         return result
+
+    def _admin(self, environ, start_response):
+        path = environ.get("PATH_INFO", "")
+        if path == ADMIN_PREFIX + "/status" or path == ADMIN_PREFIX + "/":
+            body = json.dumps({
+                "uptime_s": int(time.time() - self._started_at),
+                "consecutive_failures": self._consecutive_failures,
+                "frozen_module_count": len(self.reloader.frozen),
+                "tracked_module_count": len(self.reloader.mtimes),
+                "importers": len(self.reloader.importers),
+                "history": self._history[-20:],
+                "python": sys.version.split()[0],
+            }, indent=2).encode()
+            start_response("200 OK", [
+                ("Content-Type", "application/json"),
+                ("Content-Length", str(len(body))),
+            ])
+            return [body]
+        start_response("404 Not Found", [("Content-Type", "text/plain")])
+        return [f"{ADMIN_PREFIX}/status is the only endpoint\n".encode()]
 
     @staticmethod
     def _error_page(start_response, title: str, tb: str, extra_headers=None):

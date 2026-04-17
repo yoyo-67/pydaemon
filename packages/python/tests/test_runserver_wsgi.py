@@ -124,6 +124,63 @@ def test_middleware_resets_failures_on_success():
     assert nuclear_calls == []  # never hit 2 in a row
 
 
+def test_admin_status_returns_json():
+    reloader = MagicMock()
+    reloader.drain_and_apply.return_value = ([], [])
+    reloader.frozen = {"a", "b", "c"}
+    reloader.mtimes = {"x": 1.0}
+    reloader.importers = {}
+    mw = ReloadMiddleware(_fake_app(), reloader)
+    captured, sr = _make_capture()
+    environ = _fake_environ("/__pyrun__/status")
+    body = b"".join(mw(environ, sr))
+    import json
+    data = json.loads(body)
+    assert data["frozen_module_count"] == 3
+    assert data["tracked_module_count"] == 1
+    assert "uptime_s" in data
+    assert captured["status"].startswith("200")
+
+
+def test_admin_404_unknown_path():
+    reloader = MagicMock()
+    reloader.drain_and_apply.return_value = ([], [])
+    mw = ReloadMiddleware(_fake_app(), reloader)
+    captured, sr = _make_capture()
+    b"".join(mw(_fake_environ("/__pyrun__/unknown"), sr))
+    assert captured["status"].startswith("404")
+
+
+def test_admin_does_not_trigger_reload():
+    """Hitting admin should not drain the reloader."""
+    reloader = MagicMock()
+    reloader.frozen = set()
+    reloader.mtimes = {}
+    reloader.importers = {}
+    mw = ReloadMiddleware(_fake_app(), reloader)
+    captured, sr = _make_capture()
+    b"".join(mw(_fake_environ("/__pyrun__/status"), sr))
+    reloader.drain_and_apply.assert_not_called()
+
+
+def test_admin_history_records_reloads():
+    reloader = MagicMock()
+    reloader.drain_and_apply.return_value = (["modx"], [])
+    reloader.frozen = set()
+    reloader.mtimes = {}
+    reloader.importers = {}
+    mw = ReloadMiddleware(_fake_app(), reloader)
+    captured, sr = _make_capture()
+    b"".join(mw(_fake_environ("/"), sr))  # trigger reload record
+
+    captured, sr = _make_capture()
+    body = b"".join(mw(_fake_environ("/__pyrun__/status"), sr))
+    import json
+    data = json.loads(body)
+    assert len(data["history"]) == 1
+    assert data["history"][0]["reloaded"] == ["modx"]
+
+
 def test_middleware_no_headers_when_nothing_reloaded():
     reloader = MagicMock()
     reloader.drain_and_apply.return_value = ([], [])

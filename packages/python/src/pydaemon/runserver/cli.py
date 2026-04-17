@@ -34,6 +34,9 @@ def main() -> None:
                         help="Glob that triggers os.execv full restart (repeatable).")
     parser.add_argument("--nuclear-threshold", type=int, default=3,
                         help="Consecutive reload failures before nuclear restart (default 3).")
+    parser.add_argument("--nuclear-slow-ms", type=int, default=2000,
+                        help="Reload taking more than N ms triggers nuclear restart "
+                             "(heap/gc slowness recovery; default 2000).")
     parser.add_argument("--cwd", help="Start directory for config discovery")
     parser.add_argument("--no-reload", action="store_true", help="Disable hot reload")
     parser.add_argument("--verbose", "-v", action="store_true")
@@ -90,6 +93,7 @@ def main() -> None:
             reloader,
             on_nuclear=nuclear_restart,
             nuclear_threshold=args.nuclear_threshold,
+            nuclear_slow_ms=args.nuclear_slow_ms,
         )
 
     try:
