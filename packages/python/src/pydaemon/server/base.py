@@ -10,6 +10,7 @@ import socket
 import sys
 import threading
 import traceback
+import types
 from typing import Any
 
 from pydaemon.protocol import recv_msg, send_msg
@@ -131,17 +132,27 @@ class Server:
 
         try:
             if code:
-                name = module_name if module_name else "__main__"
-                globals_dict: dict[str, Any] = {"__name__": name, "__file__": script_path}
+                # Temporarily install our module as sys.modules["__main__"] so
+                # decorators that look up cls.__module__ (dataclass, etc.) resolve
+                # to this namespace rather than the daemon's own main. __package__
+                # is set so `from . import sibling` works when inside a package.
+                prev_main = sys.modules.get("__main__")
+                mod = types.ModuleType("__main__")
+                mod.__file__ = script_path
                 if package:
-                    globals_dict["__package__"] = package
-                exec(compile(code, script_path, "exec"), globals_dict)
+                    mod.__package__ = package
+                sys.modules["__main__"] = mod
+                try:
+                    exec(compile(code, script_path, "exec"), mod.__dict__)
+                finally:
+                    if prev_main is not None:
+                        sys.modules["__main__"] = prev_main
+                    else:
+                        sys.modules.pop("__main__", None)
             elif module_name:
-                # Use dotted run_name so frameworks (Django, SQLAlchemy) that inspect
-                # a class's __module__ can resolve its package. If we set "__main__"
-                # here, Django rejects models with "doesn't declare an explicit app_label".
-                # Side effect: `if __name__ == "__main__":` blocks don't fire for package files.
-                runpy.run_module(module_name, run_name=module_name, alter_sys=True)
+                # Inside a package: run_module sets __package__ (relative imports work)
+                # with run_name="__main__" so `if __name__ == "__main__":` blocks fire.
+                runpy.run_module(module_name, run_name="__main__", alter_sys=True)
             else:
                 runpy.run_path(script_path, run_name="__main__")
             return {"ok": True, "output": captured.getvalue()}
