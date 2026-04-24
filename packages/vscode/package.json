@@ -2,7 +2,7 @@
   "name": "pydaemon",
   "displayName": "pydaemon",
   "description": "Run Python files via a warm daemon (Django/FastAPI-friendly)",
-  "publisher": "yoyo-67",
+  "publisher": "yohaiido",
   "version": "0.1.0",
   "license": "MIT",
   "engines": { "vscode": "^1.90.0" },

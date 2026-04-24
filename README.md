@@ -174,9 +174,9 @@ Both editor plugins just shell out to the `pydaemon` CLI, so install it first.
 ```
 See [packages/nvim/README.md](packages/nvim/README.md) for keybindings.
 
-**VSCode**: install from the [Marketplace](https://marketplace.visualstudio.com/items?itemName=yoyo-67.pydaemon), or download `.vsix` from [Releases](https://github.com/yoyo-67/pydaemon/releases):
+**VSCode**: install from the [Marketplace](https://marketplace.visualstudio.com/items?itemName=yohaiido.pydaemon), or download `.vsix` from [Releases](https://github.com/yoyo-67/pydaemon/releases):
 ```bash
-code --install-extension yoyo-67.pydaemon
+code --install-extension yohaiido.pydaemon
 ```
 Use the "▶ Run via daemon" CodeLens or `Cmd+Enter` on a Python file.
 
