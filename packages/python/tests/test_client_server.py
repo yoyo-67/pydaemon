@@ -126,6 +126,51 @@ def test_abort_on_client_disconnect(server):
     assert elapsed < 5
 
 
+def test_stop_aborts_inflight_clients(server):
+    """When the daemon dies mid-run (e.g. `pydaemon stop`), in-flight client
+    requests must abort — not silently fall back to a cold subprocess that runs
+    the script to completion. The user expects their work to stop.
+    """
+    import multiprocessing as mp
+    import threading
+
+    client = Client(server)
+    result_holder: dict = {}
+
+    def run_client():
+        result_holder["result"] = client.run(
+            script="/tmp/long.py",
+            code="import time\ntime.sleep(10)\nprint('ran to completion')\n",
+            timeout=30,
+        )
+
+    t = threading.Thread(target=run_client, daemon=True)
+    t.start()
+    time.sleep(0.5)  # let the server start executing the sleep
+
+    # Find the server process and kill it — mirrors what `pydaemon stop` does.
+    # The fixture exposed `server` as a socket path; dig the Process out of mp.
+    # Simpler: iterate active children of the pytest process.
+    for p in mp.active_children():
+        if p.is_alive():
+            p.terminate()
+            p.join(timeout=2)
+
+    t.join(timeout=3)
+    assert not t.is_alive(), (
+        "client did not return within 3s of daemon stop — it's almost certainly "
+        "running the full sleep in a subprocess fallback instead of aborting."
+    )
+
+    result = result_holder.get("result")
+    assert result is not None, "client thread returned without setting a result"
+    assert not (result.ok and "ran to completion" in result.output), (
+        "Client silently fell back to a cold subprocess after the daemon was "
+        "stopped and ran the script to completion. Stopping the daemon should "
+        "abort in-flight work, not transparently re-run it."
+    )
+
+
 def test_direct_fallback_no_daemon():
     """No server running — falls back to python subprocess."""
     client = Client("/tmp/nonexistent-pydaemon.sock")

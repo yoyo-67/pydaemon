@@ -77,15 +77,20 @@ class Config:
         )
 
     def resolve_python(self, start: Optional[str] = None) -> str:
-        """Resolution order: VIRTUAL_ENV > config.python > auto-detect venv > python3."""
+        """Resolution order: config.python > VIRTUAL_ENV > auto-detect venv > python3.
+
+        When `config.python` is set, it wins — even if the path doesn't exist on
+        disk. That surfaces broken config (wrong path, deleted venv) instead of
+        silently swapping to an unrelated interpreter found up the directory tree.
+        """
+        if self.python:
+            return self.python
+
         venv = os.environ.get("VIRTUAL_ENV")
         if venv:
             bin_path = Path(venv) / "bin" / "python"
             if bin_path.exists():
                 return str(bin_path)
-
-        if self.python and Path(self.python).exists():
-            return self.python
 
         found = _find_venv_python(start)
         if found:

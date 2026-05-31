@@ -41,6 +41,27 @@ def test_info_with_config(tmp_path):
     assert data["socket_running"] is False
 
 
+def test_info_socket_running_false_for_stale_socket_file(tmp_path):
+    """Bug #1: `socket_running` is just `Path(sock).exists()` — a stale socket file
+    from a crashed daemon causes info to falsely report the daemon is up.
+    """
+    stale_sock = tmp_path / "stale.sock"
+    stale_sock.touch()  # plain file, nothing listening
+
+    (tmp_path / ".pydaemon.json").write_text(json.dumps({
+        "socket_path": str(stale_sock),
+    }))
+
+    result = _run_cli("info", "--cwd", str(tmp_path))
+    assert result.returncode == 0
+    data = json.loads(result.stdout)
+    assert data["socket_running"] is False, (
+        "info reported the daemon as running because the socket file exists on "
+        "disk — but nothing is listening. cmd_status already cross-checks via "
+        "pid-file; cmd_info should too."
+    )
+
+
 def test_run_direct_fallback(tmp_path):
     script = tmp_path / "s.py"
     script.write_text("print('cli-test-output')\n")

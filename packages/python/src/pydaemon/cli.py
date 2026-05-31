@@ -22,6 +22,25 @@ def _pid_file_for(socket_path: str) -> Path:
     return cache / f"daemon-{h}.pid"
 
 
+def _daemon_pid(socket_path: str) -> int | None:
+    """Return the live daemon pid for this socket, or None.
+
+    A dangling socket file from a crashed daemon would otherwise masquerade as
+    "running" — cross-check with the pid file and `kill(pid, 0)`.
+    """
+    if not Path(socket_path).exists():
+        return None
+    pid_file = _pid_file_for(socket_path)
+    if not pid_file.exists():
+        return None
+    try:
+        pid = int(pid_file.read_text())
+        os.kill(pid, 0)
+    except (OSError, ValueError):
+        return None
+    return pid
+
+
 def _emit(payload: dict[str, Any], exit_code: int = 0) -> None:
     print(json.dumps(payload))
     sys.exit(exit_code)
@@ -167,18 +186,9 @@ def cmd_stop(args: argparse.Namespace) -> None:
 
 def cmd_status(args: argparse.Namespace) -> None:
     cfg = _load_config(args)
-    socket_exists = Path(cfg.socket_path).exists()
-    pid_file = _pid_file_for(cfg.socket_path)
-    pid = None
-    if pid_file.exists():
-        try:
-            pid = int(pid_file.read_text())
-            os.kill(pid, 0)  # still alive?
-        except (OSError, ValueError):
-            pid = None
-
+    pid = _daemon_pid(cfg.socket_path)
     _emit({
-        "running": socket_exists,
+        "running": pid is not None,
         "socket": cfg.socket_path,
         "pid": pid,
     })
@@ -188,7 +198,7 @@ def cmd_info(args: argparse.Namespace) -> None:
     cfg = _load_config(args)
     data = cfg.to_dict()
     data["python_resolved"] = cfg.resolve_python(getattr(args, "cwd", None))
-    data["socket_running"] = Path(cfg.socket_path).exists()
+    data["socket_running"] = _daemon_pid(cfg.socket_path) is not None
     _emit(data)
 
 

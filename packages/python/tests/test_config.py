@@ -59,6 +59,46 @@ def test_resolve_python_fallback(tmp_path, monkeypatch):
     assert cfg.resolve_python(str(tmp_path)) == "python3"
 
 
+def test_resolve_python_prefers_config_over_active_virtualenv(tmp_path, monkeypatch):
+    """Bug #2: VIRTUAL_ENV from the caller's shell silently shadows config.python.
+
+    If a project pinned a specific interpreter via .pydaemon.json, an activated
+    shell venv should NOT override it — otherwise `pydaemon info` reports a
+    python the daemon won't actually use.
+    """
+    shell_venv = tmp_path / "shell_venv"
+    (shell_venv / "bin").mkdir(parents=True)
+    (shell_venv / "bin" / "python").touch()
+    monkeypatch.setenv("VIRTUAL_ENV", str(shell_venv))
+
+    project_py = tmp_path / "project_venv" / "bin" / "python"
+    project_py.parent.mkdir(parents=True)
+    project_py.touch()
+
+    cfg = Config(python=str(project_py))
+    assert cfg.resolve_python() == str(project_py)
+
+
+def test_resolve_python_flags_missing_configured_python(tmp_path, monkeypatch):
+    """Bug #3: if config.python path doesn't exist, resolve_python silently walks
+    upward and returns *some other* venv — user gets no signal their config is broken.
+    """
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+
+    fallback = tmp_path / "venv" / "bin" / "python"
+    fallback.parent.mkdir(parents=True)
+    fallback.touch()
+
+    cfg = Config(python=str(tmp_path / "nonexistent" / "bin" / "python"))
+    # Expectation: either return the configured path (so caller can see it's broken),
+    # or raise. Currently it silently hides the misconfig by returning `fallback`.
+    result = cfg.resolve_python(str(tmp_path))
+    assert result != str(fallback), (
+        "resolve_python silently swapped the configured (missing) python for an "
+        "auto-detected venv — the user has no way to see their config is broken."
+    )
+
+
 def test_full_project_like_config(tmp_path):
     (tmp_path / ".pydaemon.json").write_text(json.dumps({
         "socket_path": "/tmp/project.sock",

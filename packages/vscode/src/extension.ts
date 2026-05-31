@@ -30,6 +30,9 @@ export function activate(context: vscode.ExtensionContext) {
 
   const runWithRefresh = async () => { try { await runner.run(); } finally { refresh(); } };
 
+  const infoChannel = vscode.window.createOutputChannel("pydaemon info");
+  context.subscriptions.push(infoChannel);
+
   context.subscriptions.push(
     vscode.commands.registerCommand("pydaemon.run", runWithRefresh),
     vscode.commands.registerCommand("pydaemon.reset", () => { runner.reset(); refresh(); }),
@@ -41,9 +44,9 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("pydaemon.info", async () => {
       try {
         const info = await runCliJson<InfoResult>(["info"]);
-        const ch = vscode.window.createOutputChannel("pydaemon info");
-        ch.appendLine(JSON.stringify(info, null, 2));
-        ch.show(true);
+        infoChannel.clear();
+        infoChannel.appendLine(JSON.stringify(info, null, 2));
+        infoChannel.show(true);
       } catch (e: any) {
         vscode.window.showErrorMessage(`pydaemon info: ${e.message}`);
       }
