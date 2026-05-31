@@ -183,11 +183,11 @@ def cmd_start(args: argparse.Namespace) -> None:
         os._exit(1)
 
 
-def cmd_stop(args: argparse.Namespace) -> None:
-    cfg = _load_config(args)
+def _stop_daemon(cfg: Config) -> dict[str, Any]:
+    """Stop the daemon for this socket. Returns a result dict (does not emit)."""
     pid_file = _pid_file_for(cfg.socket_path)
     if not pid_file.exists():
-        _emit({"ok": True, "stopped": False, "reason": "not running"})
+        return {"ok": True, "stopped": False, "reason": "not running"}
 
     try:
         pid = int(pid_file.read_text())
@@ -203,10 +203,21 @@ def cmd_stop(args: argparse.Namespace) -> None:
         pid_file.unlink(missing_ok=True)
         if Path(cfg.socket_path).exists():
             Path(cfg.socket_path).unlink()
-        _emit({"ok": True, "stopped": True, "pid": pid})
+        return {"ok": True, "stopped": True, "pid": pid}
     except (OSError, ValueError) as e:
         pid_file.unlink(missing_ok=True)
-        _emit({"ok": True, "stopped": False, "reason": str(e)})
+        return {"ok": True, "stopped": False, "reason": str(e)}
+
+
+def cmd_stop(args: argparse.Namespace) -> None:
+    _emit(_stop_daemon(_load_config(args)))
+
+
+def cmd_restart(args: argparse.Namespace) -> None:
+    # Stop any running daemon (best-effort), then start a fresh one. cmd_start
+    # emits the final JSON and exits.
+    _stop_daemon(_load_config(args))
+    cmd_start(args)
 
 
 def cmd_status(args: argparse.Namespace) -> None:
@@ -289,6 +300,7 @@ def main() -> None:
     sub.add_parser("serve", parents=[common], help="Run daemon in foreground").set_defaults(func=cmd_serve)
     sub.add_parser("start", parents=[common], help="Start backgrounded daemon").set_defaults(func=cmd_start)
     sub.add_parser("stop", parents=[common], help="Stop backgrounded daemon").set_defaults(func=cmd_stop)
+    sub.add_parser("restart", parents=[common], help="Stop then start the backgrounded daemon").set_defaults(func=cmd_restart)
     sub.add_parser("status", parents=[common], help="Daemon status").set_defaults(func=cmd_status)
     sub.add_parser("info", parents=[common], help="Show resolved config").set_defaults(func=cmd_info)
     p_trust = sub.add_parser("trust", parents=[common], help="Mark .pydaemon.json as trusted (required to exec daemon_cmd)")

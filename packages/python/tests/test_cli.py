@@ -76,6 +76,28 @@ def test_stop_then_status_not_running(started_daemon):
     assert json.loads(_run_cli("status", "--cwd", cwd, env=env).stdout)["running"] is False
 
 
+def test_restart_starts_when_not_running(started_daemon):
+    env, cwd, _sock = started_daemon
+    r = _run_cli("restart", "--cwd", cwd, env=env)
+    data = json.loads(r.stdout)
+    assert data["ok"] is True
+    assert data["pid"] is not None
+    os.kill(data["pid"], 0)
+
+
+def test_restart_replaces_running_daemon(started_daemon):
+    env, cwd, _sock = started_daemon
+    first = json.loads(_run_cli("start", "--cwd", cwd, env=env).stdout)
+    assert first["ok"] is True
+
+    r = _run_cli("restart", "--cwd", cwd, env=env)
+    data = json.loads(r.stdout)
+    assert data["ok"] is True
+    assert data["pid"] is not None
+    assert data["pid"] != first["pid"], "restart should spawn a new daemon process"
+    assert json.loads(_run_cli("status", "--cwd", cwd, env=env).stdout)["pid"] == data["pid"]
+
+
 def test_status_false_for_stale_socket_file(tmp_path):
     """status must connect, not stat: a leftover socket file is not a daemon."""
     stale = tmp_path / "stale.sock"
