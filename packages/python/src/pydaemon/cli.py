@@ -22,14 +22,24 @@ def _pid_file_for(socket_path: str) -> Path:
     return cache / f"daemon-{h}.pid"
 
 
-def _daemon_pid(socket_path: str) -> int | None:
-    """Return the live daemon pid for this socket, or None.
+# How long `start` waits for a freshly forked daemon to begin accepting
+# connections. Heavy bootstraps (Django + cloud auth + model loading) can take
+# a while, so this is generous; the parent reports ok=false if it expires.
+START_TIMEOUT = 120.0
 
-    A dangling socket file from a crashed daemon would otherwise masquerade as
-    "running" — cross-check with the pid file and `kill(pid, 0)`.
+
+def _daemon_alive(socket_path: str) -> bool:
+    """True iff a daemon is actually accepting connections on this socket."""
+    return Client(socket_path).ping()
+
+
+def _daemon_pid(socket_path: str) -> int | None:
+    """Return the recorded daemon pid for this socket, or None.
+
+    Best-effort: reads the pid file (written by the daemon itself) and confirms
+    the process is alive. Liveness of the *service* is `_daemon_alive`; this is
+    only for reporting which process to signal.
     """
-    if not Path(socket_path).exists():
-        return None
     pid_file = _pid_file_for(socket_path)
     if not pid_file.exists():
         return None
@@ -115,24 +125,35 @@ def cmd_start(args: argparse.Namespace) -> None:
     cfg = _load_config(args)
     pid_file = _pid_file_for(cfg.socket_path)
 
-    if pid_file.exists():
-        try:
-            existing = int(pid_file.read_text())
-            os.kill(existing, 0)
-            _emit({"ok": False, "error": f"already running (pid {existing})"}, 2)
-        except (OSError, ValueError):
-            pid_file.unlink(missing_ok=True)
+    # Real singleton: ask the socket, not the pid file. The pid file can be
+    # stale or (historically) point at the wrong process; a live daemon is one
+    # that actually answers a connect().
+    if _daemon_alive(cfg.socket_path):
+        existing = _daemon_pid(cfg.socket_path)
+        _emit({"ok": False, "error": f"already running (pid {existing})"}, 2)
+
+    # Nothing is listening — clear any leftover pid file from a dead daemon.
+    pid_file.unlink(missing_ok=True)
 
     # Double-fork to detach
     pid = os.fork()
     if pid > 0:
-        # Parent waits briefly for socket
-        for _ in range(60):
-            if Path(cfg.socket_path).exists():
+        # Parent: wait until the daemon actually accepts connections, then
+        # report the *daemon's* pid (written by the grandchild below) — not
+        # this short-lived intermediate child, which exits immediately.
+        client = Client(cfg.socket_path)
+        deadline = time.monotonic() + START_TIMEOUT
+        alive = False
+        while time.monotonic() < deadline:
+            if client.ping():
+                alive = True
                 break
             time.sleep(0.25)
-        pid_file.write_text(str(pid))
-        _emit({"ok": True, "pid": pid, "socket": cfg.socket_path})
+        real_pid = _daemon_pid(cfg.socket_path)
+        _emit(
+            {"ok": alive, "pid": real_pid, "socket": cfg.socket_path},
+            0 if alive else 1,
+        )
 
     # Child
     os.setsid()
@@ -140,10 +161,14 @@ def cmd_start(args: argparse.Namespace) -> None:
     if pid2 > 0:
         os._exit(0)
 
-    # Grandchild: the actual daemon
+    # Grandchild: the actual daemon. Record OUR pid before serving. This
+    # survives the execvp in cmd_serve (exec keeps the pid), so `status` and
+    # `stop` track the real daemon instead of the intermediate child that the
+    # parent could see.
+    pid_file.write_text(str(os.getpid()))
     with open("/dev/null", "r") as f:
         os.dup2(f.fileno(), 0)
-    log_path = _pid_file_for(cfg.socket_path).with_suffix(".log")
+    log_path = pid_file.with_suffix(".log")
     with open(log_path, "a") as f:
         os.dup2(f.fileno(), 1)
         os.dup2(f.fileno(), 2)
@@ -186,11 +211,11 @@ def cmd_stop(args: argparse.Namespace) -> None:
 
 def cmd_status(args: argparse.Namespace) -> None:
     cfg = _load_config(args)
-    pid = _daemon_pid(cfg.socket_path)
+    running = _daemon_alive(cfg.socket_path)
     _emit({
-        "running": pid is not None,
+        "running": running,
         "socket": cfg.socket_path,
-        "pid": pid,
+        "pid": _daemon_pid(cfg.socket_path) if running else None,
     })
 
 
@@ -198,7 +223,7 @@ def cmd_info(args: argparse.Namespace) -> None:
     cfg = _load_config(args)
     data = cfg.to_dict()
     data["python_resolved"] = cfg.resolve_python(getattr(args, "cwd", None))
-    data["socket_running"] = _daemon_pid(cfg.socket_path) is not None
+    data["socket_running"] = _daemon_alive(cfg.socket_path)
     _emit(data)
 
 

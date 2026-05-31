@@ -30,6 +30,24 @@ class Client:
     def daemon_is_running(self) -> bool:
         return Path(self.socket_path).exists()
 
+    def ping(self, timeout: float = 0.5) -> bool:
+        """Authoritative liveness check: actually connect to the socket.
+
+        A unix socket file can exist on disk with nothing listening (stale,
+        crashed daemon), and conversely a live daemon's socket file can be
+        unlinked out from under it while it still accepts connections. Only a
+        real connect() tells the truth — `Path.exists()` does not.
+        """
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(timeout)
+        try:
+            sock.connect(self.socket_path)
+            return True
+        except OSError:
+            return False
+        finally:
+            sock.close()
+
     def run(
         self,
         script: str,

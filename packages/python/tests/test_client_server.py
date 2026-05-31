@@ -33,6 +33,30 @@ def server():
     proc.join(timeout=2)
 
 
+def test_ping_true_when_listening(server):
+    assert Client(server).ping() is True
+
+
+def test_ping_false_when_nothing_there(tmp_path):
+    assert Client(str(tmp_path / "nope.sock")).ping() is False
+
+
+def test_ping_false_for_stale_socket_file(tmp_path):
+    """A plain file at the socket path (crashed daemon leftover) is not a live
+    listener — ping must connect, not just stat the path."""
+    stale = tmp_path / "stale.sock"
+    stale.touch()
+    assert Client(str(stale)).ping() is False
+
+
+def test_ping_false_when_socket_file_unlinked(server):
+    """AF_UNIX connect() resolves by pathname. Once the socket file is unlinked
+    the daemon is unreachable by any client even though the process is alive —
+    so it must report not-running. This is the orphaned-daemon failure mode."""
+    os.unlink(server)
+    assert Client(server).ping() is False
+
+
 def test_run_code_via_daemon(server):
     client = Client(server)
     result = client.run(script="/tmp/test.py", code="print(2 + 2)\n")

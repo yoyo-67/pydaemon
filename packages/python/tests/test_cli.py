@@ -3,6 +3,9 @@ import json
 import os
 import subprocess
 import sys
+import uuid
+
+import pytest
 
 
 def _run_cli(*args, cwd=None, input=None, env=None):
@@ -18,6 +21,68 @@ def _run_cli(*args, cwd=None, input=None, env=None):
         env=env,
     )
     return result
+
+
+@pytest.fixture
+def started_daemon(tmp_path):
+    """Start a real backgrounded generic daemon; yield (env, cwd, socket). Stops on teardown.
+
+    macOS AF_UNIX paths cap at 104 chars and pytest tmpdir is long, so the
+    socket lives in /tmp; the pid file is isolated via XDG_CACHE_HOME.
+    """
+    sock = f"/tmp/pyd-clitest-{uuid.uuid4().hex[:8]}.sock"
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (tmp_path / ".pydaemon.json").write_text(json.dumps({"socket_path": sock}))
+    env = {**os.environ, "XDG_CACHE_HOME": str(cache)}
+    cwd = str(tmp_path)
+    try:
+        yield env, cwd, sock
+    finally:
+        _run_cli("stop", "--cwd", cwd, env=env)
+
+
+def test_start_reports_the_live_daemon_pid(started_daemon):
+    """Regression: start double-forks, and the daemon is the grandchild. The
+    reported pid must be that live grandchild — not the intermediate child that
+    exits immediately (which made `status` say not-running)."""
+    env, cwd, _sock = started_daemon
+    r = _run_cli("start", "--cwd", cwd, env=env)
+    data = json.loads(r.stdout)
+    assert data["ok"] is True
+    assert data["pid"] is not None
+    os.kill(data["pid"], 0)  # raises OSError if the reported pid is dead
+
+    s = json.loads(_run_cli("status", "--cwd", cwd, env=env).stdout)
+    assert s["running"] is True
+    assert s["pid"] == data["pid"]
+
+
+def test_start_refuses_duplicate(started_daemon):
+    env, cwd, _sock = started_daemon
+    assert json.loads(_run_cli("start", "--cwd", cwd, env=env).stdout)["ok"] is True
+
+    r2 = _run_cli("start", "--cwd", cwd, env=env)
+    assert r2.returncode == 2
+    d2 = json.loads(r2.stdout)
+    assert d2["ok"] is False
+    assert "already running" in d2["error"]
+
+
+def test_stop_then_status_not_running(started_daemon):
+    env, cwd, _sock = started_daemon
+    assert json.loads(_run_cli("start", "--cwd", cwd, env=env).stdout)["ok"] is True
+    _run_cli("stop", "--cwd", cwd, env=env)
+    assert json.loads(_run_cli("status", "--cwd", cwd, env=env).stdout)["running"] is False
+
+
+def test_status_false_for_stale_socket_file(tmp_path):
+    """status must connect, not stat: a leftover socket file is not a daemon."""
+    stale = tmp_path / "stale.sock"
+    stale.touch()
+    (tmp_path / ".pydaemon.json").write_text(json.dumps({"socket_path": str(stale)}))
+    r = _run_cli("status", "--cwd", str(tmp_path))
+    assert json.loads(r.stdout)["running"] is False
 
 
 def test_info_no_config(tmp_path):
